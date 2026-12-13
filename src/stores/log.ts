@@ -1,39 +1,56 @@
 import { defineStore } from 'pinia'
-import logApi from '@/api/log'
+import logApi, { type LogCategory } from '@/api/log'
 
 const useLogStore = defineStore('log', {
   state: () => ({
     logs: [] as string[],
-    isRefreshing: false,
+    refreshingKey: '',
+    requestId: 0,
+    category: 'system' as LogCategory,
     /** 可选日志日期列表 */
     dates: [] as string[],
     /** 当前选中的日期，空字符串表示"今天" */
     selectedDate: '',
   }),
   actions: {
-    async fetch(date?: string) {
-      if (this.isRefreshing) return
-      this.isRefreshing = true
+    async fetch() {
+      const { category, selectedDate } = this
+      const key = `${category}:${selectedDate}`
+      if (this.refreshingKey === key) return
+      this.refreshingKey = key
+      const requestId = ++this.requestId
       try {
-        this.logs = await logApi.get(date || undefined)
+        const logs = await logApi.get(selectedDate || undefined, category)
+        if (this.requestId === requestId) this.logs = logs
       } finally {
-        this.isRefreshing = false
+        if (this.requestId === requestId) this.refreshingKey = ''
       }
     },
     async fetchDates() {
+      const { category } = this
       try {
-        this.dates = await logApi.getDates()
+        const dates = await logApi.getDates(category)
+        if (this.category === category) this.dates = dates
       } catch {
+        if (this.category === category) this.dates = []
+      }
+    },
+    selectCategory(category: LogCategory) {
+      if (this.category !== category) {
+        this.category = category
+        this.selectedDate = ''
+        this.logs = []
         this.dates = []
       }
+      return Promise.all([this.fetch(), this.fetchDates()])
     },
     selectDate(date: string) {
       this.selectedDate = date
-      this.fetch(date)
+      return this.fetch()
     },
     async clear() {
       await logApi.clear()
-      this.logs = []
+      if (this.category === 'system') this.logs = []
     },
   },
 })

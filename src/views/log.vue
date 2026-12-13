@@ -4,11 +4,12 @@
       <div class="log-header">
         <div class="log-title-group">
           <el-icon class="log-icon" :size="20"><Document /></el-icon>
-          <h3 class="log-title">系统日志</h3>
+          <h3 class="log-title">日志</h3>
         </div>
         <div class="log-actions">
+          <el-segmented v-model="category" :options="logCategories" size="small" />
           <el-date-picker
-            v-model="selectedDate"
+            :model-value="selectedDate"
             type="date"
             placeholder="选择日期"
             size="small"
@@ -31,7 +32,7 @@
             <el-icon><Refresh /></el-icon>
             刷新
           </el-button>
-          <el-button @click="clear" type="danger" size="small" plain>
+          <el-button v-if="category === 'system'" @click="clear" type="danger" size="small" plain>
             <el-icon><Delete /></el-icon>
             清空
           </el-button>
@@ -62,11 +63,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Document, Refresh, Delete } from '@element-plus/icons-vue'
 import type { DateModelType } from 'element-plus'
 import useLogStore from '@/stores/log'
 import useAutoRefreshStore from '@/stores/autoRefresh'
+import type { LogCategory } from '@/api/log'
 
 defineOptions({
   name: 'LogView',
@@ -74,18 +77,29 @@ defineOptions({
 
 const logStore = useLogStore()
 const autoRefreshStore = useAutoRefreshStore()
+const route = useRoute()
+const router = useRouter()
 
 const logs = computed(() => logStore.logs)
 const availableDates = computed(() => logStore.dates)
 const fullSize = ref(true)
 
 /** 日期选择器的绑定值，空字符串 = 今天 */
-const selectedDate = ref('')
+const selectedDate = computed(() => logStore.selectedDate)
+const logCategories = [
+  { label: '系统日志', value: 'system' },
+  { label: '缺图检测', value: 'image-audit' },
+]
+const category = computed<LogCategory>({
+  get: () => route.query.category === 'image-audit' ? 'image-audit' : 'system',
+  set: (value) => { router.replace({ query: { ...route.query, category: value === 'system' ? undefined : value } }) },
+})
 
 /** 控制台标签：显示当前查看的日志文件名 */
 const consoleLabel = computed(() => {
   const d = selectedDate.value
-  return d ? `${d}.log` : `${todayStr()}.log`
+  const name = `${d || todayStr()}.log`
+  return category.value === 'image-audit' ? `image-audit/${name}` : name
 })
 
 /** 获取今天日期字符串 */
@@ -102,12 +116,7 @@ function disabledDate(date: Date): boolean {
 
 /** 日期变更：清空选择 = 今天，否则加载指定日期 */
 function onDateChange(value: DateModelType) {
-  if (!value) {
-    selectedDate.value = ''
-    logStore.fetch()
-  } else {
-    logStore.selectDate(value as string)
-  }
+  logStore.selectDate(typeof value === 'string' ? value : '')
 }
 
 const autoRefresh = computed({
@@ -115,21 +124,16 @@ const autoRefresh = computed({
   set: (val) => autoRefreshStore.setLogAutoRefresh(val),
 })
 
-onMounted(async () => {
-  await logStore.fetchDates()
+watch(category, (value) => logStore.selectCategory(value), { immediate: true })
+
+onMounted(() => {
   if (autoRefreshStore.logEnabled) {
     autoRefreshStore.setLogAutoRefresh(true)
-  } else {
-    logStore.fetch()
   }
 })
 
 async function refresh() {
-  if (selectedDate.value) {
-    await logStore.fetch(selectedDate.value)
-  } else {
-    await logStore.fetch()
-  }
+  await Promise.all([logStore.fetch(), logStore.fetchDates()])
 }
 
 async function clear() {
@@ -164,6 +168,8 @@ async function clear() {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   padding: 16px 24px;
   border-bottom: 1px solid var(--border-light);
 }

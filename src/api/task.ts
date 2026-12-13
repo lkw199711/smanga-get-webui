@@ -5,7 +5,8 @@ type TaskPayload = subscribeType & {
     mangaUrl?: string
 }
 
-export type TaskTriggerType = 'toomics' | 'toptoon' | 'omegascans' | 'gentleman'
+export type ImageAuditTaskType = 'toomics-image-audit' | 'omegascans-image-audit' | 'gentleman-image-audit'
+export type TaskTriggerType = 'toomics' | 'toptoon' | 'omegascans' | 'gentleman' | ImageAuditTaskType
 
 export type TaskImportResult = {
     code: number

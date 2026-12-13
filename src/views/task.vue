@@ -61,6 +61,31 @@
         </el-button>
       </div>
 
+      <section class="image-audit-actions" aria-labelledby="image-audit-title">
+        <div class="image-audit-header">
+          <h4 id="image-audit-title" class="group-title">缺图检测</h4>
+          <el-button link type="primary" @click="router.push({ name: 'log', query: { category: 'image-audit' } })">
+            查看检测日志
+          </el-button>
+        </div>
+        <p>缺图的原目录会标记为下次下载时修复。原图完整时，缺图的 ZIP 会重新压缩。</p>
+        <div class="quick-task-actions">
+          <el-button
+            v-for="action in imageAuditActions"
+            :key="action.type"
+            type="primary"
+            size="small"
+            plain
+            :loading="triggeringTask === action.type"
+            :disabled="triggeringTask !== null || queuedImageAudits.has(action.type)"
+            @click="triggerQuickTask(action.type)"
+          >
+            <el-icon><VideoPlay /></el-icon>
+            {{ action.label }}
+          </el-button>
+        </div>
+      </section>
+
       <div v-if="currentRunningTask || totalTaskCount > 0" class="current-task-progress">
         <div class="progress-header">
           <div>
@@ -223,7 +248,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { List, Delete, FolderOpened, Rank, VideoPlay, DocumentCopy } from '@element-plus/icons-vue'
 import useTaskStore, { type taskQueueKey } from '@/stores/task'
 import useAutoRefreshStore from '@/stores/autoRefresh'
-import type { TaskTriggerType } from '@/api/task'
+import type { ImageAuditTaskType, TaskTriggerType } from '@/api/task'
 import type { subscribeType } from '@/type/index'
 
 defineOptions({
@@ -247,6 +272,19 @@ const quickTaskActions: Array<{ type: TaskTriggerType; label: string }> = [
   { type: 'omegascans', label: 'OmegaScans订阅' },
   { type: 'gentleman', label: 'Gentleman订阅' },
 ]
+
+const imageAuditActions: Array<{ type: ImageAuditTaskType; label: string }> = [
+  { type: 'toomics-image-audit', label: '检测 Toomics' },
+  { type: 'omegascans-image-audit', label: '检测 OmegaScans' },
+  { type: 'gentleman-image-audit', label: '检测 Gentleman' },
+]
+
+const queuedImageAudits = computed(() => {
+  const pending = new Set(taskStore.manga.map((task) => task.website))
+  const running = taskStore.running.manga
+  if (running?.status === 'running') pending.add(running.task.website)
+  return pending
+})
 
 const autoRefresh = computed({
   get: () => autoRefreshStore.taskEnabled,
@@ -547,6 +585,31 @@ function onTaskPageDrop() {
 
 .quick-task-actions :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+
+.image-audit-actions {
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+.image-audit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.image-audit-actions p {
+  margin: 4px 0 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.image-audit-actions .quick-task-actions {
+  margin-bottom: 0;
 }
 
 .current-task-progress {
