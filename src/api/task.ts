@@ -6,7 +6,17 @@ type TaskPayload = subscribeType & {
 }
 
 export type ImageAuditTaskType = 'toomics-image-audit' | 'omegascans-image-audit' | 'gentleman-image-audit'
-export type TaskTriggerType = 'toomics' | 'toptoon' | 'omegascans' | 'gentleman' | ImageAuditTaskType
+export type ChapterRepairDownloadTaskType =
+  | 'toomics-repair-download'
+  | 'omegascans-repair-download'
+  | 'gentleman-repair-download'
+export type TaskTriggerType =
+  | 'toomics'
+  | 'toptoon'
+  | 'omegascans'
+  | 'gentleman'
+  | ChapterRepairDownloadTaskType
+  | ImageAuditTaskType
 
 export type TaskImportResult = {
     code: number

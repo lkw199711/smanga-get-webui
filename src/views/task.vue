@@ -70,7 +70,7 @@
         </div>
         <p>
           原图完整时会重新压缩缺图 ZIP。原图缺失或不完整时会保留旧 ZIP，
-          标记待修复，等下次下载补齐并通过验证后再替换。
+          标记待修复，可使用下方的修复下载补齐。
         </p>
         <div class="quick-task-actions">
           <el-button
@@ -80,7 +80,25 @@
             size="small"
             plain
             :loading="triggeringTask === action.type"
-            :disabled="triggeringTask !== null || queuedImageAudits.has(action.type)"
+            :disabled="triggeringTask !== null || queuedMangaJobs.has(action.type)"
+            @click="triggerQuickTask(action.type)"
+          >
+            <el-icon><VideoPlay /></el-icon>
+            {{ action.label }}
+          </el-button>
+        </div>
+      </section>
+
+      <section class="image-audit-actions" aria-labelledby="chapter-repair-title">
+        <h4 id="chapter-repair-title" class="group-title">修复下载</h4>
+        <div class="quick-task-actions">
+          <el-button
+            v-for="action in chapterRepairDownloadActions"
+            :key="action.type"
+            type="primary"
+            size="small"
+            :loading="triggeringTask === action.type"
+            :disabled="triggeringTask !== null || queuedMangaJobs.has(action.type)"
             @click="triggerQuickTask(action.type)"
           >
             <el-icon><VideoPlay /></el-icon>
@@ -104,6 +122,7 @@
         <template v-if="currentRunningTask">
           <div class="progress-detail">
             <el-tag size="small" effect="plain">{{ currentRunningTask.task.website }}</el-tag>
+            <el-tag v-if="currentRunningTask.task.repairOnly" size="small" effect="plain">修复下载</el-tag>
             <span>{{ currentRunningTask.progress.stage }}</span>
             <span v-if="currentRunningTask.progress.current && currentRunningTask.progress.total">
               {{ currentRunningTask.progress.current }} / {{ currentRunningTask.progress.total }}
@@ -181,6 +200,7 @@
                 <div class="card-body">
                   <h5 class="card-name">{{ item.name }}</h5>
                   <div class="card-meta">
+                    <el-tag v-if="item.repairOnly" size="small" effect="plain">修复下载</el-tag>
                     <el-tag v-if="item.chapterCount" size="small" type="success" effect="plain">
                       {{ item.chapterCount }} 话
                     </el-tag>
@@ -251,7 +271,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { List, Delete, FolderOpened, Rank, VideoPlay, DocumentCopy } from '@element-plus/icons-vue'
 import useTaskStore, { type taskQueueKey } from '@/stores/task'
 import useAutoRefreshStore from '@/stores/autoRefresh'
-import type { ImageAuditTaskType, TaskTriggerType } from '@/api/task'
+import type { ChapterRepairDownloadTaskType, ImageAuditTaskType, TaskTriggerType } from '@/api/task'
 import type { subscribeType } from '@/type/index'
 
 defineOptions({
@@ -282,10 +302,16 @@ const imageAuditActions: Array<{ type: ImageAuditTaskType; label: string }> = [
   { type: 'gentleman-image-audit', label: '检测 Gentleman' },
 ]
 
-const queuedImageAudits = computed(() => {
+const chapterRepairDownloadActions: Array<{ type: ChapterRepairDownloadTaskType; label: string }> = [
+  { type: 'toomics-repair-download', label: '修复 Toomics' },
+  { type: 'omegascans-repair-download', label: '修复 OmegaScans' },
+  { type: 'gentleman-repair-download', label: '修复 Gentleman' },
+]
+
+const queuedMangaJobs = computed(() => {
   const pending = new Set(taskStore.manga.map((task) => task.website))
   const running = taskStore.running.manga
-  if (running?.status === 'running') pending.add(running.task.website)
+  if (running?.status === 'running' || running?.status === 'paused') pending.add(running.task.website)
   return pending
 })
 

@@ -6,6 +6,7 @@ export type subscribeType = {
     chapterCount?: number
     url?: string
     moveEndSubscribe?: boolean
+    repairOnly?: boolean
 }
 
 export type taskProgressType = {
