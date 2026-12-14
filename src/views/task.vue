@@ -68,7 +68,10 @@
             查看检测日志
           </el-button>
         </div>
-        <p>缺图的原目录会标记为下次下载时修复。原图完整时，缺图的 ZIP 会重新压缩。</p>
+        <p>
+          原图完整时会重新压缩缺图 ZIP。原图缺失或不完整时会保留旧 ZIP，
+          标记待修复，等下次下载补齐并通过验证后再替换。
+        </p>
         <div class="quick-task-actions">
           <el-button
             v-for="action in imageAuditActions"
