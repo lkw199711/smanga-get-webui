@@ -18,6 +18,7 @@
           <el-form-item label="漫画平台">
             <el-select v-model="form.website" placeholder="选择平台" style="width: 100%">
               <el-option label="玩漫 (Toomics)" value="toomics" />
+              <el-option label="OmegaScans" value="omegascans" />
               <el-option label="哔哩哔哩 (Bilibili)" value="bilibili" />
               <el-option label="绅士漫画" value="gentleman" />
             </el-select>
@@ -57,6 +58,7 @@
 import { reactive } from 'vue'
 import { Search, Plus, VideoPlay } from '@element-plus/icons-vue'
 import smangaAxios from '@/api'
+import subscribeApi from '@/api/subscribe'
 import { ElMessage } from 'element-plus'
 import useSubscribeStore from '@/stores/subscribe'
 import useTaskstore from '@/stores/task'
@@ -67,6 +69,7 @@ defineOptions({
 
 const subscribeStore = useSubscribeStore()
 const taskStore = useTaskstore()
+const emit = defineEmits<{ subscribed: [] }>()
 // do not use same name with ref
 const form = reactive({
     mangaUrl: '',
@@ -88,6 +91,12 @@ function analysis() {
         const idStr = endStr?.match(/\d+/g)?.[0]
         form.id = Number(idStr)
         form.name = idStr || '';
+    } else if (/^https?:\/\/(?:www\.)?omegascans\.org\/(?:series|comics)\//i.test(form.mangaUrl)) {
+        form.website = 'omegascans'
+        form.id = null
+        form.name = ''
+        ElMessage.info('已识别 OmegaScans，订阅时会从站点目录读取漫画资料')
+        return
     } else if (/bilibili/.test(form.mangaUrl)) {
         form.website = 'bilibili'
         const endStr = form.mangaUrl.split('/').pop()
@@ -97,9 +106,7 @@ function analysis() {
     } else if (/wnacg.ru/.test(form.mangaUrl)) {
         form.website = 'gentleman'
         form.id = 1
-        const idStr = form.mangaUrl.split('q=')[1].split('&')[0]
-        const name = decodeURIComponent(idStr)
-        form.name = name || '';
+        form.name = new URL(form.mangaUrl).searchParams.get('q') || ''
         form.moveEndSubscribe = true
     } else {
         ElMessage({
@@ -123,13 +130,17 @@ async function task() {
 }
 
 async function subscribe() {
-    if (!form.id || !form.name) {
+    if (!form.website || (form.website !== 'omegascans' && (!form.id || !form.name))) {
         ElMessage.warning('请先解析漫画链接或手动填写信息')
         return
     }
-    await smangaAxios.post('subscribe', form)
-    ElMessage.success('订阅成功')
-    subscribeStore.get()
+    try {
+        await subscribeApi.add(form)
+        emit('subscribed')
+        void subscribeStore.get()
+    } catch {
+        // 接口已展示失败原因。
+    }
 }
 </script>
 

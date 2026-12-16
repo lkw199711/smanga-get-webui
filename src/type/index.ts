@@ -4,6 +4,9 @@ export type subscribeType = {
     taskId?: string
     name: string
     chapterCount?: number
+    langTag?: string
+    series_slug?: string
+    adult?: boolean
     url?: string
     moveEndSubscribe?: boolean
     repairOnly?: boolean
