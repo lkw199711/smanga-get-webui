@@ -1,45 +1,28 @@
 import { defineStore } from 'pinia'
 import taskApi, { type TaskTriggerType } from '@/api/task'
-import type { runningTasksType, subscribeType } from '@/type/index'
+import type { subscribeType, TaskQueueKey, TaskSnapshot } from '@/type/index'
 
-export type taskQueueKey = 'bilibili' | 'toomics' | 'omegascans' | 'manga'
 type taskPayload = subscribeType & {
     mangaUrl?: string
 }
 
 const useTaskstore = defineStore('task', {
     state: () => ({
-        bilibili: [] as subscribeType[],
-        toomics: [] as subscribeType[],
-        omegascans: [] as subscribeType[],
-        manga: [] as subscribeType[],
-        running: {
-            bilibili: null,
-            toomics: null,
-            omegascans: null,
-            manga: null,
-        } as runningTasksType,
+        snapshot: null as TaskSnapshot | null,
+        requestId: 0,
     }),
     actions: {
         async get() {
-            const tasks = await taskApi.get();
-            this.bilibili = tasks.bilibili ?? [];
-            this.toomics = tasks.toomics ?? [];
-            this.omegascans = tasks.omegascans ?? [];
-            this.manga = tasks.manga ?? [];
-            this.running = tasks.running ?? {
-                bilibili: null,
-                toomics: null,
-                omegascans: null,
-                manga: null,
-            };
+            const id = ++this.requestId
+            const snapshot = await taskApi.get()
+            if (id === this.requestId) this.snapshot = snapshot
         },
         async delete(task: subscribeType) {
             await taskApi.delete(task);
             this.get();
         },
-        async clear() {
-            await taskApi.clear()
+        async clear(queue?: TaskQueueKey) {
+            await taskApi.clear(queue)
             await this.get()
         },
         async add(task: taskPayload) {
@@ -55,16 +38,9 @@ const useTaskstore = defineStore('task', {
             await taskApi.trigger(type)
             await this.get()
         },
-        async reorder(queue: taskQueueKey, tasks: subscribeType[]) {
-            const previous = [...this[queue]]
-            this[queue] = [...tasks]
-
-            try {
-                await taskApi.reorder(queue, this[queue])
-            } catch (error) {
-                this[queue] = previous
-                throw error
-            }
+        async reorder(queue: TaskQueueKey, tasks: subscribeType[]) {
+            await taskApi.reorder(queue, tasks)
+            await this.get()
         }
     }
 })

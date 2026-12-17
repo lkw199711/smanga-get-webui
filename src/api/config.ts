@@ -41,6 +41,10 @@ export default {
     const res = await smangaAxios.post('/auth/manual/start', { website })
     return res.data
   },
+  async getManualAuth() {
+    const res = await smangaAxios.get<{ websites: string[] }>('/auth/manual')
+    return res.data.websites
+  },
 
   async finishManualAuth(website: string) {
     const res = await smangaAxios.post('/auth/manual/finish', { website })

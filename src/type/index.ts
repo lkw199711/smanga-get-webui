@@ -32,9 +32,22 @@ export type runningTaskType = {
     error?: string
 }
 
-export type runningTasksType = {
-    bilibili: runningTaskType | null
-    toomics: runningTaskType | null
-    omegascans: runningTaskType | null
-    manga: runningTaskType | null
+export type TaskQueueKey = 'manga' | 'bilibili' | 'toomics' | 'omegascans' | 'gentleman'
+
+export type TaskQueue = {
+    key: TaskQueueKey
+    waiting: subscribeType[]
+    current: runningTaskType | null
+    stopped: boolean
+    authenticating: boolean
+}
+
+export type TaskSnapshot = {
+    mode: 'serial' | 'parallel' | 'draining'
+    queues: TaskQueue[]
+    occupied: number
+    limit: number
+    waiting: number
+    paused: number
+    completionAction: 'exit' | 'shutdown' | null
 }

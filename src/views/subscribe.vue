@@ -120,7 +120,7 @@ import subscribeApi, { type DashboardSite, type SubscriptionBook, type Subscript
 import taskApi from '@/api/task'
 import SubscriptionSite from '@/components/SubscriptionSite.vue'
 import useSubscribeStore from '@/stores/subscribe'
-import type { runningTaskType, subscribeType } from '@/type'
+import type { subscribeType } from '@/type'
 import SubscribeForm from './form.vue'
 
 const sites = [
@@ -262,10 +262,11 @@ function trackRepair(taskId: string) {
 
 async function pollRepairs() {
   try {
-    const queue = await taskApi.get() as { manga: subscribeType[]; running: { manga: runningTaskType | null } }
-    const active = new Set(queue.manga.map((task) => task.taskId))
-    const running = queue.running.manga
-    if (running?.status === 'running' || running?.status === 'paused') active.add(running.task.taskId)
+    const { queues } = await taskApi.get()
+    const active = new Set(queues.flatMap((queue) => queue.waiting.map((task) => task.taskId)))
+    for (const { current } of queues) {
+      if (current?.status === 'running' || current?.status === 'paused') active.add(current.task.taskId)
+    }
     let completed = false
     for (const id of trackedRepairs) {
       if (active.has(id)) continue

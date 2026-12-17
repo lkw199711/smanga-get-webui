@@ -7,6 +7,9 @@
         <div class="section-title-group">
           <el-icon class="section-icon" :size="20"><List /></el-icon>
           <h3 class="section-title">任务队列</h3>
+          <el-tag v-if="taskStore.snapshot" size="small" effect="plain">
+            {{ mode === 'serial' ? '串行' : mode === 'parallel' ? '按站点并行' : '正在切回串行' }}
+          </el-tag>
         </div>
         <div class="section-actions">
           <el-button
@@ -23,45 +26,57 @@
             <span>自动刷新</span>
             <el-switch v-model="autoRefresh" size="small" />
           </label>
+          <el-button v-if="!autoRefresh" size="small" plain @click="refreshTasks">刷新</el-button>
           <el-button
             type="danger"
             size="small"
             plain
             :loading="clearingTasks"
             :disabled="totalTaskCount === 0"
-            @click="clearTasks"
+            @click="clearTasks()"
           >
             <el-icon><Delete /></el-icon>
-            清空任务
+            清空全部等待任务
           </el-button>
           <el-tag type="info" round effect="plain">
-            {{
-              taskStore.manga.length +
-              taskStore.bilibili.length +
-              taskStore.toomics.length +
-              taskStore.omegascans.length
-            }} 个任务
+            等待 {{ totalTaskCount }}
           </el-tag>
         </div>
       </div>
 
-      <div class="quick-task-actions">
-        <el-button
-          v-for="action in quickTaskActions"
-          :key="action.type"
-          type="primary"
-          size="small"
-          plain
-          :loading="triggeringTask === action.type"
-          :disabled="triggeringTask !== null && triggeringTask !== action.type"
-          @click="triggerQuickTask(action.type)"
-        >
-          <el-icon><VideoPlay /></el-icon>
-          {{ action.label }}
-        </el-button>
-      </div>
+      <p v-if="mode === 'draining'" class="queue-notice">已启动的任务继续执行，收尾后恢复串行。</p>
+      <p v-if="mode !== 'serial' && taskStore.snapshot" class="queue-notice">
+        执行中 {{ runningCount }} · 名额 {{ taskStore.snapshot.occupied }} / {{ taskStore.snapshot.limit }}
+        · 待认证 {{ taskStore.snapshot.paused }}
+      </p>
+      <el-alert
+        v-if="taskStore.snapshot?.completionAction"
+        class="queue-notice"
+        :title="completionMessage"
+        type="info"
+        :closable="false"
+      />
 
-      <section class="image-audit-actions" aria-labelledby="image-audit-title">
+      <section class="task-action-panel" aria-labelledby="quick-task-title">
+        <h4 id="quick-task-title" class="group-title">常用任务</h4>
+        <div class="quick-task-actions">
+          <el-button
+            v-for="action in quickTaskActions"
+            :key="action.type"
+            type="primary"
+            size="small"
+            plain
+            :loading="triggeringTask === action.type"
+            :disabled="triggeringTask !== null && triggeringTask !== action.type"
+            @click="triggerQuickTask(action.type)"
+          >
+            <el-icon><VideoPlay /></el-icon>
+            {{ action.label }}
+          </el-button>
+        </div>
+      </section>
+
+      <section class="task-action-panel" aria-labelledby="image-audit-title">
         <div class="image-audit-header">
           <h4 id="image-audit-title" class="group-title">缺图检测</h4>
           <el-button link type="primary" @click="router.push({ name: 'log', query: { category: 'image-audit' } })">
@@ -89,7 +104,7 @@
         </div>
       </section>
 
-      <section class="image-audit-actions" aria-labelledby="chapter-repair-title">
+      <section class="task-action-panel" aria-labelledby="chapter-repair-title">
         <h4 id="chapter-repair-title" class="group-title">修复下载</h4>
         <div class="quick-task-actions">
           <el-button
@@ -107,96 +122,96 @@
         </div>
       </section>
 
-      <div v-if="currentRunningTask || totalTaskCount > 0" class="current-task-progress">
-        <div class="progress-header">
-          <div>
-            <span class="progress-title">当前任务</span>
-            <p class="progress-name">
-              {{ currentRunningTask?.task.name || '等待任务调度' }}
-            </p>
-          </div>
-          <el-tag :type="currentTaskTagType" size="small" round>
-            {{ currentTaskStatusText }}
-          </el-tag>
-        </div>
-        <template v-if="currentRunningTask">
-          <div class="progress-detail">
-            <el-tag size="small" effect="plain">{{ currentRunningTask.task.website }}</el-tag>
-            <el-tag v-if="currentRunningTask.task.repairOnly" size="small" effect="plain">修复下载</el-tag>
-            <span>{{ currentRunningTask.progress.stage }}</span>
-            <span v-if="currentRunningTask.progress.current && currentRunningTask.progress.total">
-              {{ currentRunningTask.progress.current }} / {{ currentRunningTask.progress.total }}
-            </span>
-          </div>
-          <el-progress
-            :percentage="currentRunningTask.progress.percent"
-            :stroke-width="10"
-            :status="currentTaskProgressStatus"
-          />
-          <div v-if="hasSubProgress" class="sub-progress">
-            <div class="sub-progress-label">
-              <span>图片下载</span>
-              <span>{{ currentRunningTask.progress.subCurrent }} / {{ currentRunningTask.progress.subTotal }}</span>
-            </div>
-            <el-progress
-              :percentage="subProgressPercent"
-              :stroke-width="6"
-              color="var(--primary-light, #79bbff)"
-            />
-          </div>
-          <p class="progress-message">{{ currentRunningTask.progress.message }}</p>
-          <el-alert
-            v-if="gentlemanAuthPaused"
-            class="auth-required-alert"
-            title="Gentleman 韩漫登录状态已失效"
-            type="warning"
-            :closable="false"
-            show-icon
-          >
-            <template #default>
-              <p>当前任务仍保留在队首。请手动登录并保存 cookie，验证成功后任务会自动恢复。</p>
-              <el-button type="warning" size="small" plain @click="openGentlemanAuth">
-                前往绅士漫画手动认证
-              </el-button>
-            </template>
-          </el-alert>
-        </template>
-        <p v-else class="progress-message">队列中有 {{ totalTaskCount }} 个任务，等待开始执行。</p>
-      </div>
-
       <el-empty v-if="isEmpty" description="暂无任务，快去添加吧">
         <template #image>
           <el-icon :size="60" color="var(--text-muted)"><FolderOpened /></el-icon>
         </template>
       </el-empty>
 
-      <div v-else-if="totalTaskCount > 0" class="task-groups">
-        <template v-for="group in taskGroups" :key="group.key">
-          <div v-if="group.items.length" class="task-group">
+      <div v-else-if="taskStore.snapshot" class="task-groups" :class="{ 'task-groups-parallel': mode !== 'serial' }">
+          <section v-for="group in taskGroups" :key="group.key" class="task-group">
             <div class="group-header">
-              <h4 class="group-title">{{ group.label }}</h4>
-              <el-tag size="small" round>{{ group.items.length }} 部</el-tag>
+              <h4 class="group-title">{{ queueLabels[group.key] }}</h4>
+              <el-tag size="small" round>等待 {{ group.waiting.length }}</el-tag>
+              <template v-if="mode !== 'serial' && group.waiting.length">
+                <el-button link size="small" :aria-expanded="!collapsedQueues.has(group.key)" @click="toggleQueue(group.key)">
+                  {{ collapsedQueues.has(group.key) ? '展开' : '收起' }}
+                </el-button>
+                <el-button link size="small" type="danger" :disabled="clearingTasks" @click="clearTasks(group.key)">
+                  清空等待
+                </el-button>
+              </template>
             </div>
-            <div class="task-grid" @dragover.prevent @drop.prevent="onTaskPageDrop">
+            <div v-if="group.current" class="current-task-progress">
+              <div class="progress-header">
+                <p class="progress-name">
+                  {{ group.current.task.name || group.current.task.website }}
+                </p>
+                <el-tag :type="statusTags[group.current.status]" size="small" round>
+                  {{ statusLabels[group.current.status] }}
+                </el-tag>
+              </div>
+              <div class="progress-detail">
+                <el-tag size="small" effect="plain">{{ group.current.task.website }}</el-tag>
+                <el-tag v-if="group.current.task.repairOnly" size="small" effect="plain">修复下载</el-tag>
+                <span>{{ group.current.progress.stage }}</span>
+                <span v-if="group.current.progress.current != null && group.current.progress.total">
+                  {{ group.current.progress.current }} / {{ group.current.progress.total }}
+                </span>
+              </div>
+              <el-progress
+                :percentage="group.current.progress.percent"
+                :stroke-width="10"
+                :status="progressStatuses[group.current.status]"
+              />
+              <div v-if="group.current.progress.subTotal && group.current.progress.subCurrent != null" class="sub-progress">
+                <div class="sub-progress-label">
+                  <span>图片下载</span>
+                  <span>{{ group.current.progress.subCurrent }} / {{ group.current.progress.subTotal }}</span>
+                </div>
+                <el-progress
+                  :percentage="Math.min(100, Math.round(group.current.progress.subCurrent / group.current.progress.subTotal * 100))"
+                  :stroke-width="6"
+                  color="var(--primary-light, #79bbff)"
+                />
+              </div>
+              <p class="progress-message">{{ group.current.progress.message }}</p>
+              <el-button
+                v-if="group.current.status === 'paused' && authSite(group.current)"
+                type="warning"
+                size="small"
+                plain
+                @click="openManualAuth(group.current)"
+              >
+                前往手动认证
+              </el-button>
+            </div>
+            <p v-if="group.authenticating" class="progress-message">手动认证进行中</p>
+            <p v-else-if="group.stopped && group.waiting.length" class="progress-message">队列已停止，等待重新调度</p>
+            <p v-else-if="group.waiting.length && group.current?.status !== 'running' && group.current?.status !== 'paused'" class="progress-message">
+              {{ mode === 'parallel' && taskStore.snapshot.occupied >= taskStore.snapshot.limit ? '等待空闲名额' : '等待调度' }}
+            </p>
+            <p v-else-if="!group.current && !group.waiting.length" class="progress-message">暂无任务</p>
+            <div v-if="group.waiting.length && (mode === 'serial' || !collapsedQueues.has(group.key))" class="task-grid" @dragover.prevent @drop.prevent="onTaskPageDrop">
               <div
-                v-for="(item, index) in group.items"
+                v-for="(item, index) in group.waiting"
                 :key="item.taskId || `${group.key}-${item.website}-${item.id}-${item.name}`"
                 class="task-card"
                 :class="{
-                  'is-dragging': isTaskDragging(group.key, index),
+                  'is-dragging': isTaskDragging(group.key, item.taskId),
                   'is-drag-over': isTaskDragOver(group.key, index),
                 }"
                 draggable="true"
-                @dragstart="onTaskDragStart(group.key, index, $event)"
+                @dragstart="onTaskDragStart(group.key, item.taskId, index, $event)"
                 @dragover.prevent="onTaskDragOver(group.key, index)"
                 @dragleave="onTaskDragLeave(group.key, index)"
-                @drop.stop.prevent="onTaskDrop(group.key, index)"
+                @drop.stop.prevent="onTaskDrop(group.key, item.taskId)"
                 @dragend="onTaskDragEnd"
               >
                 <el-tooltip content="拖拽排序" placement="top">
                   <el-icon class="drag-handle"><Rank /></el-icon>
                 </el-tooltip>
-                <div class="card-badge">{{ group.badgeColor }}</div>
+                <div v-if="group.key === 'manga'" class="card-badge">{{ item.website }}</div>
                 <div class="card-body">
                   <h5 class="card-name">{{ item.name }}</h5>
                   <div class="card-meta">
@@ -219,8 +234,7 @@
                 </div>
               </div>
             </div>
-          </div>
-        </template>
+          </section>
       </div>
     </div>
 
@@ -269,10 +283,10 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { List, Delete, FolderOpened, Rank, VideoPlay, DocumentCopy } from '@element-plus/icons-vue'
-import useTaskStore, { type taskQueueKey } from '@/stores/task'
+import useTaskStore from '@/stores/task'
 import useAutoRefreshStore from '@/stores/autoRefresh'
 import type { ChapterRepairDownloadTaskType, ImageAuditTaskType, TaskTriggerType } from '@/api/task'
-import type { subscribeType } from '@/type/index'
+import type { runningTaskType, subscribeType, TaskQueueKey } from '@/type/index'
 
 defineOptions({
   name: 'TaskView',
@@ -281,8 +295,9 @@ defineOptions({
 const taskStore = useTaskStore()
 const autoRefreshStore = useAutoRefreshStore()
 const router = useRouter()
-const draggingTask = ref<{ queue: taskQueueKey; index: number } | null>(null)
-const dragOverTask = ref<{ queue: taskQueueKey; index: number } | null>(null)
+const draggingTask = ref<{ queue: TaskQueueKey; taskId: string } | null>(null)
+const dragOverTask = ref<{ queue: TaskQueueKey; index: number } | null>(null)
+const collapsedQueues = ref(new Set<TaskQueueKey>())
 const triggeringTask = ref<TaskTriggerType | null>(null)
 const clearingTasks = ref(false)
 const importingTasks = ref(false)
@@ -309,9 +324,13 @@ const chapterRepairDownloadActions: Array<{ type: ChapterRepairDownloadTaskType;
 ]
 
 const queuedMangaJobs = computed(() => {
-  const pending = new Set(taskStore.manga.map((task) => task.website))
-  const running = taskStore.running.manga
-  if (running?.status === 'running' || running?.status === 'paused') pending.add(running.task.website)
+  const pending = new Set<string>()
+  for (const queue of taskGroups.value) {
+    for (const task of queue.waiting) pending.add(task.website)
+    if (queue.current?.status === 'running' || queue.current?.status === 'paused') {
+      pending.add(queue.current.task.website)
+    }
+  }
   return pending
 })
 
@@ -320,86 +339,62 @@ const autoRefresh = computed({
   set: (val) => autoRefreshStore.setTaskAutoRefresh(val),
 })
 
-const totalTaskCount = computed(
-  () =>
-    taskStore.manga.length +
-    taskStore.bilibili.length +
-    taskStore.toomics.length +
-    taskStore.omegascans.length
-)
-
-const currentRunningTask = computed(
-  () =>
-    taskStore.running.manga ??
-    taskStore.running.bilibili ??
-    taskStore.running.toomics ??
-    taskStore.running.omegascans
-)
-
-const currentTaskStatusText = computed(() => {
-  if (!currentRunningTask.value) return '等待中'
-  if (currentRunningTask.value.status === 'success') return '已完成'
-  if (currentRunningTask.value.status === 'failed') return '执行失败'
-  if (currentRunningTask.value.status === 'paused') return '已暂停'
-
-  return '执行中'
-})
-
-const currentTaskTagType = computed(() => {
-  if (!currentRunningTask.value) return 'info'
-  if (currentRunningTask.value.status === 'success') return 'success'
-  if (currentRunningTask.value.status === 'failed') return 'danger'
-  if (currentRunningTask.value.status === 'paused') return 'warning'
-
-  return 'primary'
-})
-
-const currentTaskProgressStatus = computed(() => {
-  if (!currentRunningTask.value) return undefined
-  if (currentRunningTask.value.status === 'success') return 'success'
-  if (currentRunningTask.value.status === 'failed') return 'exception'
-  if (currentRunningTask.value.status === 'paused') return 'warning'
-
-  return undefined
-})
-
-const gentlemanAuthPaused = computed(
-  () => currentRunningTask.value?.status === 'paused'
-    && currentRunningTask.value.task.website === 'gentleman'
-)
-
-function openGentlemanAuth() {
-  router.push({
-    name: 'config',
-    query: { tab: 'sites', site: 'gentleman' },
-  })
+const queueLabels: Record<TaskQueueKey, string> = {
+  manga: '主任务',
+  toomics: 'Toomics',
+  omegascans: 'OmegaScans',
+  gentleman: 'Gentleman',
+  bilibili: 'Bilibili',
 }
 
-const hasSubProgress = computed(() => {
-  const p = currentRunningTask.value?.progress
-  return p?.subTotal != null && p.subTotal > 0 && p.subCurrent != null
+const statusLabels = { running: '执行中', success: '已完成', failed: '执行失败', paused: '待认证' }
+const statusTags = { running: 'primary', success: 'success', failed: 'danger', paused: 'warning' } as const
+const progressStatuses = { running: undefined, success: 'success', failed: 'exception', paused: 'warning' } as const
+
+const mode = computed(() => taskStore.snapshot?.mode ?? 'serial')
+const totalTaskCount = computed(() => taskStore.snapshot?.waiting ?? 0)
+const taskGroups = computed(() => (taskStore.snapshot?.queues ?? []).filter((queue) =>
+  mode.value === 'serial' ? queue.key === 'manga' : queue.key !== 'manga' || queue.waiting.length || queue.current
+))
+const runningCount = computed(() => taskGroups.value.filter((queue) => queue.current?.status === 'running').length)
+const isEmpty = computed(() => mode.value === 'serial' && taskStore.snapshot !== null &&
+  totalTaskCount.value === 0 && !taskGroups.value.some((queue) => queue.current || queue.authenticating)
+)
+
+const completionMessage = computed(() => {
+  const snapshot = taskStore.snapshot
+  const action = snapshot?.completionAction === 'shutdown' ? '关机' : '退出'
+  if (snapshot?.paused) return `还有 ${snapshot.paused} 个任务待认证，所有队列收尾后${action}`
+  return `等待所有队列收尾后${action}`
 })
 
-const subProgressPercent = computed(() => {
-  const p = currentRunningTask.value?.progress
-  if (!p?.subTotal || !p.subCurrent) return 0
-  return Math.round((p.subCurrent / p.subTotal) * 100)
-})
+function authSite(current: runningTaskType) {
+  if (current.task.website.startsWith('toomics')) return 'toomics'
+  if (current.task.website === 'gentleman') return 'gentleman'
+}
 
-const isEmpty = computed(() => totalTaskCount.value === 0 && !currentRunningTask.value)
+function openManualAuth(current: runningTaskType) {
+  router.push({ name: 'config', query: { tab: 'sites', site: authSite(current) } })
+}
 
-const taskGroups = computed<{ key: taskQueueKey; label: string; badgeColor: string; items: subscribeType[] }[]>(() => [
-  { key: 'manga', label: '主任务', badgeColor: '通用', items: taskStore.manga },
-  { key: 'bilibili', label: 'Bilibili', badgeColor: 'B站', items: taskStore.bilibili },
-  { key: 'toomics', label: 'Toomics', badgeColor: '韩漫', items: taskStore.toomics },
-  { key: 'omegascans', label: 'OmegaScans', badgeColor: '欧美', items: taskStore.omegascans },
-])
+function toggleQueue(key: TaskQueueKey) {
+  if (collapsedQueues.value.has(key)) collapsedQueues.value.delete(key)
+  else collapsedQueues.value.add(key)
+}
+
+async function refreshTasks() {
+  try {
+    await taskStore.get()
+  } catch {
+    ElMessage.error('读取任务队列失败')
+  }
+}
 
 onMounted(() => {
   if (autoRefreshStore.taskEnabled) {
     autoRefreshStore.setTaskAutoRefresh(true)
   } else {
-    taskStore.get()
+    void refreshTasks()
   }
 })
 
@@ -451,9 +446,10 @@ async function triggerQuickTask(type: TaskTriggerType) {
   }
 }
 
-async function clearTasks() {
+async function clearTasks(queue?: TaskQueueKey) {
+  const scope = queue ? `${queueLabels[queue]} 的` : '所有'
   try {
-    await ElMessageBox.confirm('确定清空所有等待中的任务吗？正在执行的任务不会被中断。', '清空任务', {
+    await ElMessageBox.confirm(`确定清空${scope}等待任务吗？`, '清空等待任务', {
       type: 'warning',
       confirmButtonText: '清空',
       cancelButtonText: '取消',
@@ -465,7 +461,7 @@ async function clearTasks() {
   clearingTasks.value = true
 
   try {
-    await taskStore.clear()
+    await taskStore.clear(queue)
   } catch {
     ElMessage.error('任务清空失败')
   } finally {
@@ -488,50 +484,56 @@ function clearTaskDragState() {
   dragOverTask.value = null
 }
 
-function isTaskDragging(queue: taskQueueKey, index: number) {
-  return draggingTask.value?.queue === queue && draggingTask.value.index === index
+function isTaskDragging(queue: TaskQueueKey, taskId?: string) {
+  return draggingTask.value?.queue === queue && draggingTask.value.taskId === taskId
 }
 
-function isTaskDragOver(queue: taskQueueKey, index: number) {
+function isTaskDragOver(queue: TaskQueueKey, index: number) {
   return dragOverTask.value?.queue === queue && dragOverTask.value.index === index
 }
 
-function onTaskDragStart(queue: taskQueueKey, index: number, event: DragEvent) {
-  draggingTask.value = { queue, index }
+function onTaskDragStart(queue: TaskQueueKey, taskId: string | undefined, index: number, event: DragEvent) {
+  if (!taskId) return
+  draggingTask.value = { queue, taskId }
   dragOverTask.value = { queue, index }
 
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('application/x-smanga-task-index', `${queue}:${index}`)
+    event.dataTransfer.setData('application/x-smanga-task-id', taskId)
   }
 }
 
-function onTaskDragOver(queue: taskQueueKey, index: number) {
-  if (!draggingTask.value || draggingTask.value.queue !== queue || draggingTask.value.index === index) {
+function onTaskDragOver(queue: TaskQueueKey, index: number) {
+  if (draggingTask.value?.queue !== queue) {
     return
   }
 
   dragOverTask.value = { queue, index }
 }
 
-function onTaskDragLeave(queue: taskQueueKey, index: number) {
+function onTaskDragLeave(queue: TaskQueueKey, index: number) {
   if (dragOverTask.value?.queue === queue && dragOverTask.value.index === index) {
     dragOverTask.value = null
   }
 }
 
-async function onTaskDrop(queue: taskQueueKey, index: number) {
+async function onTaskDrop(queue: TaskQueueKey, targetId?: string) {
   const source = draggingTask.value
   clearTaskDragState()
 
-  if (!source || source.queue !== queue || source.index === index) return
+  if (!source || source.queue !== queue || !targetId || source.taskId === targetId) return
 
-  const orderedTasks = moveTaskItem(taskStore[queue], source.index, index)
+  const items = taskGroups.value.find((group) => group.key === queue)?.waiting
+  if (!items) return
+  const from = items.findIndex((item) => item.taskId === source.taskId)
+  const to = items.findIndex((item) => item.taskId === targetId)
+  if (from < 0 || to < 0) return
 
   try {
-    await taskStore.reorder(queue, orderedTasks)
+    await taskStore.reorder(queue, moveTaskItem(items, from, to))
   } catch {
     ElMessage.error('任务顺序保存失败')
+    await taskStore.get().catch(() => {})
   }
 }
 
@@ -609,18 +611,21 @@ function onTaskPageDrop() {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
 }
 
 .quick-task-actions :deep(.el-button + .el-button) {
   margin-left: 0;
 }
 
-.image-audit-actions {
+.task-action-panel {
   margin-bottom: 20px;
   padding: 14px 16px;
   border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
+}
+
+.task-action-panel > h4 {
+  margin-bottom: 8px;
 }
 
 .image-audit-header {
@@ -631,20 +636,16 @@ function onTaskPageDrop() {
   gap: 8px;
 }
 
-.image-audit-actions p {
+.task-action-panel p {
   margin: 4px 0 12px;
   color: var(--text-secondary);
   font-size: 13px;
 }
 
-.image-audit-actions .quick-task-actions {
-  margin-bottom: 0;
-}
-
 .current-task-progress {
   margin-bottom: 20px;
   padding: 16px;
-  background: var(--bg-hover);
+  background: var(--bg-card);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
 }
@@ -655,13 +656,6 @@ function onTaskPageDrop() {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
-}
-
-.progress-title {
-  display: block;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .progress-name {
@@ -688,12 +682,9 @@ function onTaskPageDrop() {
   word-break: break-all;
 }
 
-.auth-required-alert {
-  margin-top: 12px;
-}
-
-.auth-required-alert p {
-  margin: 0 0 10px;
+.queue-notice {
+  margin: 0 0 12px;
+  font-size: 13px;
 }
 
 .sub-progress {
@@ -719,7 +710,15 @@ function onTaskPageDrop() {
   gap: 24px;
 }
 
+.task-groups-parallel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
 .task-group {
+  min-width: 0;
   background: var(--bg-hover);
   border-radius: var(--radius-sm);
   padding: 16px;
@@ -729,7 +728,8 @@ function onTaskPageDrop() {
 .group-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
@@ -737,6 +737,10 @@ function onTaskPageDrop() {
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.group-header .group-title {
+  margin-right: auto;
 }
 
 .task-grid {
@@ -812,6 +816,10 @@ function onTaskPageDrop() {
   padding: 12px 16px 8px;
 }
 
+.task-groups-parallel .card-body {
+  padding-right: 40px;
+}
+
 .card-name {
   font-size: 14px;
   font-weight: 600;
@@ -861,6 +869,9 @@ function onTaskPageDrop() {
 
   .task-groups {
     gap: 16px;
+  }
+  .task-groups-parallel {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .task-group {

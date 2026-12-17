@@ -47,18 +47,22 @@
                 <el-switch v-model="form.headless" />
                 <span class="form-hint">浏览器是否在后台无界面运行</span>
               </el-form-item>
+              <el-form-item label="站点任务并行">
+                <el-switch v-model="form.parallelTasks" />
+                <span class="form-hint">默认串行。开启后同一站点依次执行，不同站点最多同时执行三个任务。</span>
+              </el-form-item>
               <el-form-item label="设置Cookie后退出">
                 <div class="one-shot-row">
                   <el-switch v-model="form.endAfterSetCookie" />
                   <el-tag size="small" type="warning" effect="plain" round>一次性</el-tag>
-                  <span class="form-hint">开启后本次启动完成Cookie设置即自动退出，<b>执行后自动重置为关闭</b></span>
+                  <span class="form-hint">保存 Cookie 后等待所有队列收尾再退出。执行后自动关闭开关。</span>
                 </div>
               </el-form-item>
               <el-form-item label="设置Cookie后关机">
                 <div class="one-shot-row">
                   <el-switch v-model="form.shutdownAfterSetCookie" />
                   <el-tag size="small" type="danger" effect="plain" round>一次性</el-tag>
-                  <span class="form-hint">开启后本次启动完成Cookie设置即自动关机，<b>执行后自动重置为关闭</b></span>
+                  <span class="form-hint">保存 Cookie 后等待所有队列收尾再关机。执行后自动关闭开关。</span>
                 </div>
               </el-form-item>
               <el-form-item label="玩漫Cookie">
@@ -477,6 +481,7 @@ const defaultSiteConfig: WebsiteConfig = {
 // 表单默认值（防止首次渲染时 undefined 报错）
 const defaultConfig: AppConfig = {
   headless: true,
+  parallelTasks: false,
   proxy: { enable: false, server: '', username: '', password: '' },
   cron: { enable: false, interval: '0 0 1,13 * * *', clearCookies: false },
   immediately: {
@@ -626,6 +631,7 @@ function normalizeConfig(config: AppConfig) {
   const normalized = _.merge(_.cloneDeep(defaultConfig), _.cloneDeep(config))
 
   normalized.headless = toSwitchValue(normalized.headless, defaultConfig.headless)
+  normalized.parallelTasks = normalized.parallelTasks === true
   normalized.endAfterSetCookie = toSwitchValue(
     normalized.endAfterSetCookie,
     defaultConfig.endAfterSetCookie,
@@ -741,6 +747,11 @@ async function clearToomicsCookie() {
   }
 }
 
+async function refreshManualAuth() {
+  const active = await configApi.getManualAuth()
+  for (const { key } of siteTabs) manualAuthActive[key] = active.includes(key)
+}
+
 async function startManualAuth(site: SiteKey) {
   if (isDirty.value) {
     ElMessage.warning('请先保存配置，再开始手动认证')
@@ -754,6 +765,7 @@ async function startManualAuth(site: SiteKey) {
     ElMessage.success('认证窗口已打开，请在浏览器中完成操作')
   } catch (e: unknown) {
     ElMessage.error(`打开手动认证失败: ${errorMessage(e)}`)
+    await refreshManualAuth().catch(() => {})
   } finally {
     manualAuthLoading[site] = false
   }
@@ -767,6 +779,7 @@ async function finishManualAuth(site: SiteKey) {
     ElMessage.success(result?.message || 'cookie 已保存，浏览器已关闭')
   } catch (e: unknown) {
     ElMessage.error(`完成手动认证失败: ${errorMessage(e)}`)
+    await refreshManualAuth().catch(() => {})
   } finally {
     manualAuthLoading[site] = false
   }
@@ -846,6 +859,7 @@ onMounted(() => {
     activeSiteTab.value = route.query.site as SiteKey
   }
   fetchConfig()
+  void refreshManualAuth().catch(() => {})
 })
 </script>
 

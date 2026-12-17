@@ -40,6 +40,7 @@ export interface WebsiteConfig {
 /** 完整应用配置 */
 export interface AppConfig {
   headless: boolean
+  parallelTasks: boolean
   proxy: ProxyConfig
   cron: CronConfig
   immediately: ImmediatelyConfig

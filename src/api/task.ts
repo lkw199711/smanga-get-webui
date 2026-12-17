@@ -1,5 +1,5 @@
 import smangaAxios from '@/api'
-import type { subscribeType } from '@/type'
+import type { subscribeType, TaskQueueKey, TaskSnapshot } from '@/type'
 
 type TaskPayload = subscribeType & {
     mangaUrl?: string
@@ -32,8 +32,8 @@ function assertApiSuccess(data: unknown) {
 }
 
 const taskApi = {
-    async get() {
-        const http = await smangaAxios.get('task')
+    async get(): Promise<TaskSnapshot> {
+        const http = await smangaAxios.get<TaskSnapshot>('task')
         return http.data
     },
     async add(task: TaskPayload) {
@@ -49,12 +49,12 @@ const taskApi = {
     async delete(data: subscribeType) {
         return await smangaAxios.delete(`task`, { data: data })
     },
-    async clear() {
-        const http = await smangaAxios.delete('task/clear')
+    async clear(queue?: TaskQueueKey) {
+        const http = await smangaAxios.delete('task/clear', { params: { queue } })
         assertApiSuccess(http.data)
         return http.data
     },
-    async reorder(queue: string, tasks: subscribeType[]) {
+    async reorder(queue: TaskQueueKey, tasks: subscribeType[]) {
         const http = await smangaAxios.put('task/reorder', { queue, tasks })
         assertApiSuccess(http.data)
         return http
