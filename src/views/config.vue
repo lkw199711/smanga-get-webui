@@ -279,6 +279,42 @@
                         :step="100"
                       />
                     </el-form-item>
+                    <template v-if="site.key === 'toomics'">
+                      <el-form-item label="原图最短等待(ms)" for="image-request-delay-min">
+                        <el-input-number
+                          id="image-request-delay-min"
+                          v-model="form.toomics.imageRequestDelayMinMs"
+                          :min="0"
+                          :max="maxTimerMs"
+                          :precision="0"
+                          :step="100"
+                          :value-on-clear="defaultToomicsImageRequests.imageRequestDelayMinMs"
+                        />
+                        <span class="form-hint">适用于所有语言的 Toomics 章节原图</span>
+                      </el-form-item>
+                      <el-form-item label="原图最长等待(ms)" for="image-request-delay-max">
+                        <el-input-number
+                          id="image-request-delay-max"
+                          v-model="form.toomics.imageRequestDelayMaxMs"
+                          :min="0"
+                          :max="maxTimerMs"
+                          :precision="0"
+                          :step="100"
+                          :value-on-clear="defaultToomicsImageRequests.imageRequestDelayMaxMs"
+                        />
+                      </el-form-item>
+                      <el-form-item label="原图请求超时(ms)" for="image-request-timeout">
+                        <el-input-number
+                          id="image-request-timeout"
+                          v-model="form.toomics.imageRequestTimeoutMs"
+                          :min="1"
+                          :max="maxTimerMs"
+                          :precision="0"
+                          :step="1000"
+                          :value-on-clear="defaultToomicsImageRequests.imageRequestTimeoutMs"
+                        />
+                      </el-form-item>
+                    </template>
                     <el-form-item label="最大重试">
                       <el-input-number
                         v-model="form[site.key].maxRetry"
@@ -478,6 +514,13 @@ const defaultSiteConfig: WebsiteConfig = {
   compressPath: '',
 }
 
+const maxTimerMs = 2_147_483_647
+const defaultToomicsImageRequests = {
+  imageRequestDelayMinMs: 1000,
+  imageRequestDelayMaxMs: 2000,
+  imageRequestTimeoutMs: 30000,
+}
+
 // 表单默认值（防止首次渲染时 undefined 报错）
 const defaultConfig: AppConfig = {
   headless: true,
@@ -504,6 +547,7 @@ const defaultConfig: AppConfig = {
   cacheRoot: '',
   toomics: {
     ...defaultSiteConfig,
+    ...defaultToomicsImageRequests,
     coverCache: '',
     chapterCache: '',
     userName: '',
@@ -704,11 +748,36 @@ async function fetchConfig() {
   }
 }
 
+function toomicsImageRequestError(config: AppConfig) {
+  const {
+    imageRequestDelayMinMs: min = defaultToomicsImageRequests.imageRequestDelayMinMs,
+    imageRequestDelayMaxMs: max = defaultToomicsImageRequests.imageRequestDelayMaxMs,
+    imageRequestTimeoutMs: timeout = defaultToomicsImageRequests.imageRequestTimeoutMs,
+  } = config.toomics ?? {}
+
+  if (
+    !Number.isInteger(min) || !Number.isInteger(max) ||
+    min < 0 || max < 0 || min > maxTimerMs || max > maxTimerMs
+  ) {
+    return `原图等待时间须为 0 至 ${maxTimerMs} 毫秒之间的整数`
+  }
+  if (min > max) return '原图最短等待不能超过最长等待'
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > maxTimerMs) {
+    return `原图请求超时须为 1 至 ${maxTimerMs} 毫秒之间的整数`
+  }
+  return ''
+}
+
 // 保存配置
 async function saveConfig() {
+  const payload = snapshotConfig(form)
+  const validationError = toomicsImageRequestError(payload)
+  if (validationError) {
+    ElMessage.error(validationError)
+    return
+  }
   saving.value = true
   try {
-    const payload = snapshotConfig(form)
     await configApi.update(payload)
     setOriginalConfig(payload)
     updateDirtyState()
@@ -821,6 +890,9 @@ async function saveRawJson() {
   }
 
   const parsedConfig = parsed as AppConfig
+  rawError.value = toomicsImageRequestError(parsedConfig)
+  if (rawError.value) return
+
   saving.value = true
   try {
     await configApi.update(parsedConfig)

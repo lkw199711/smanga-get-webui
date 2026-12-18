@@ -37,6 +37,12 @@ export interface WebsiteConfig {
   [key: string]: ConfigFieldValue
 }
 
+export interface ToomicsConfig extends WebsiteConfig {
+  imageRequestDelayMinMs?: number
+  imageRequestDelayMaxMs?: number
+  imageRequestTimeoutMs?: number
+}
+
 /** 完整应用配置 */
 export interface AppConfig {
   headless: boolean
@@ -51,7 +57,7 @@ export interface AppConfig {
   cacheRoot?: string
   downloadPath?: string
   compressPath?: string
-  toomics: WebsiteConfig
+  toomics: ToomicsConfig
   'toomics-sc': WebsiteConfig
   'toomics-tc': WebsiteConfig
   bilibili: WebsiteConfig

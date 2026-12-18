@@ -62,23 +62,19 @@
         <h3>{{ repairBook.name }}</h3>
         <div v-if="issuesError" class="repair-error" role="alert">
           {{ issuesError }}
-          <el-button link type="primary" :disabled="submitting" @click="loadIssues">重新加载</el-button>
+          <el-button link type="primary" :disabled="!!submitting" @click="loadIssues">重新加载</el-button>
         </div>
         <el-empty v-if="!issuesLoading && !issuesError && !issues.length" :image-size="60" description="暂无待补缺章节" />
         <template v-if="issues.length">
-          <el-radio-group v-model="issueAction" size="small" aria-label="异常章节操作" :disabled="submitting || issuesLoading">
-            <el-radio-button value="repair">补缺下载</el-radio-button>
-            <el-radio-button value="clear">清除标记</el-radio-button>
-          </el-radio-group>
           <div class="repair-tools">
             <span>已选 {{ selected.size }} / {{ issues.length }} 话</span>
-            <el-button link type="primary" :disabled="submitting" @click="toggleAll">
+            <el-button link type="primary" :disabled="!!submitting || issuesLoading" @click="toggleAll">
               {{ selected.size === issues.length ? '清空选择' : '全选' }}
             </el-button>
           </div>
           <ul class="repair-list">
             <li v-for="issue in issues" :key="issue.name">
-              <el-checkbox :model-value="selected.has(issue.name)" :disabled="submitting" @change="toggleIssue(issue, Boolean($event))">
+              <el-checkbox :model-value="selected.has(issue.name)" :disabled="!!submitting || issuesLoading" @change="toggleIssue(issue.name, Boolean($event))">
                 {{ issue.name }}
               </el-checkbox>
               <div class="issue-notes">
@@ -86,7 +82,8 @@
                 <span v-else-if="issue.expectedPages !== undefined">预期 {{ issue.expectedPages }} 页</span>
                 <el-tag v-if="issue.blocked" type="warning" size="small">已停止自动重试</el-tag>
                 <span v-if="issue.archive">{{ issue.archive }}</span>
-                <span v-if="issueAction === 'repair' && issue.related.length > 1">将一起补缺 {{ issue.related.length }} 话</span>
+                <span v-if="repairChapterNames.has(issue.name) && !selected.has(issue.name)">随所选章节补缺</span>
+                <span v-else-if="issue.related.length > 1">将一起补缺 {{ issue.related.length }} 话</span>
               </div>
               <p v-if="issue.reason" class="issue-reason">{{ issue.reason }}</p>
               <p v-else-if="issue.details.length" class="issue-reason">{{ issue.details.join(' · ') }}</p>
@@ -96,14 +93,23 @@
       </div>
       <template #footer>
         <div class="repair-footer">
-          <el-button :disabled="submitting" @click="drawerOpen = false">关闭</el-button>
+          <el-button :disabled="!!submitting" @click="drawerOpen = false">关闭</el-button>
           <el-button
-            :type="issueAction === 'clear' ? 'danger' : 'primary'"
-            :loading="submitting"
-            :disabled="issuesLoading || !selected.size"
-            @click="issueAction === 'clear' ? clearSelectedIssues() : submitRepair()"
+            type="danger"
+            plain
+            :loading="submitting === 'clear'"
+            :disabled="!!submitting || issuesLoading || !selected.size"
+            @click="clearSelectedIssues"
           >
-            {{ issueAction === 'clear' ? '清除所选标记' : '加入任务队列' }}
+            清除所选标记
+          </el-button>
+          <el-button
+            type="primary"
+            :loading="submitting === 'repair'"
+            :disabled="!!submitting || issuesLoading || !selected.size"
+            @click="submitRepair"
+          >
+            {{ repairChapterNames.size > selected.size ? `补缺下载（${repairChapterNames.size} 话）` : '补缺下载' }}
           </el-button>
         </div>
       </template>
@@ -144,9 +150,16 @@ const repairBook = ref<SubscriptionBook>()
 const issues = ref<SubscriptionIssue[]>([])
 const issuesLoading = ref(false)
 const issuesError = ref('')
-const submitting = ref(false)
-const issueAction = ref<'repair' | 'clear'>('repair')
+const submitting = ref<'repair' | 'clear'>()
 const selected = ref(new Set<string>())
+const repairChapterNames = computed(() => {
+  const chapters = new Set(selected.value)
+  const relatedByName = new Map(issues.value.map(({ name, related }) => [name, related]))
+  for (const name of chapters) {
+    for (const related of relatedByName.get(name) ?? []) chapters.add(related)
+  }
+  return chapters
+})
 let issueRequest = 0
 let repairTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
@@ -162,7 +175,6 @@ watch(search, (_value, _old, onCleanup) => {
   const timer = window.setTimeout(applySearch, 300)
   onCleanup(() => window.clearTimeout(timer))
 })
-watch(issueAction, () => { selected.value = new Set() })
 
 function applySearch() { keyword.value = search.value.trim() }
 function refresh() { revision.value++ }
@@ -240,7 +252,6 @@ async function loadIssues() {
 function openRepair(site: DashboardSite, book: SubscriptionBook) {
   repairSite.value = site
   repairBook.value = book
-  issueAction.value = 'repair'
   selected.value = new Set()
   issues.value = []
   drawerOpen.value = true
@@ -281,19 +292,10 @@ async function pollRepairs() {
   }
 }
 
-function toggleIssue(issue: SubscriptionIssue, checked: boolean) {
-  const group = new Set([issue.name])
-  if (issueAction.value === 'repair') {
-    for (const name of group) {
-      const related = issues.value.find((item) => item.name === name)?.related ?? []
-      for (const sameArchive of related) group.add(sameArchive)
-    }
-  }
+function toggleIssue(name: string, checked: boolean) {
   const next = new Set(selected.value)
-  for (const name of group) {
-    if (checked) next.add(name)
-    else next.delete(name)
-  }
+  if (checked) next.add(name)
+  else next.delete(name)
   selected.value = next
 }
 
@@ -308,7 +310,7 @@ async function clearSelectedIssues() {
   const targets = issues.value.filter(({ name }) => selected.value.has(name))
     .map(({ name, backupId }) => ({ name, backupId }))
   if (!targets.length) return
-  submitting.value = true
+  submitting.value = 'clear'
   issuesError.value = ''
   try {
     try {
@@ -328,24 +330,24 @@ async function clearSelectedIssues() {
   } catch (cause) {
     issuesError.value = cause instanceof Error ? cause.message : '清除标记失败'
   } finally {
-    submitting.value = false
+    submitting.value = undefined
   }
 }
 
 async function submitRepair() {
   if (!repairSite.value || !repairBook.value || !selected.value.size || submitting.value) return
-  submitting.value = true
+  const chapters = [...repairChapterNames.value]
+  submitting.value = 'repair'
   issuesError.value = ''
   const title = repairBook.value.name
-  const chapterCount = selected.value.size
   try {
-    const result = await subscribeApi.repair(repairSite.value, repairBook.value.key, [...selected.value])
+    const result = await subscribeApi.repair(repairSite.value, repairBook.value.key, chapters)
     drawerOpen.value = false
     refresh()
     trackRepair(result.taskId)
     const notification = ElNotification({
       title: result.queued ? '补缺已入队' : '补缺已在队列中',
-      message: `《${title}》已提交 ${chapterCount} 话。点击查看任务。`,
+      message: `《${title}》已提交 ${chapters.length} 话。点击查看任务。`,
       type: 'success',
       onClick: () => {
         notification.close()
@@ -355,7 +357,7 @@ async function submitRepair() {
   } catch (cause) {
     issuesError.value = cause instanceof Error ? cause.message : '补缺入队失败'
   } finally {
-    submitting.value = false
+    submitting.value = undefined
   }
 }
 </script>
@@ -389,7 +391,8 @@ async function submitRepair() {
 .issue-notes, .issue-reason { color: var(--text-muted); font-size: 12px; margin-left: 22px; overflow-wrap: anywhere; }
 .issue-reason { margin-top: 4px; }
 .repair-error { color: var(--el-color-danger); margin: 8px 0; }
-.repair-footer { justify-content: flex-end; }
+.repair-footer { flex-wrap: wrap; justify-content: flex-end; }
+.repair-footer :deep(.el-button + .el-button) { margin-left: 0; }
 @media (max-width: 640px) {
   .toolbar { flex-direction: column; align-items: stretch; gap: 7px; }
   .toolbar-actions { justify-content: flex-start; }
