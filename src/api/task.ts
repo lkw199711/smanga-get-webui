@@ -41,6 +41,11 @@ const taskApi = {
         assertApiSuccess(http.data)
         return http.data
     },
+    async addGentlemanMetadata(task: { name?: string; mangaUrl?: string; directory?: string }) {
+        const http = await smangaAxios.post('task/gentleman-metadata', task)
+        assertApiSuccess(http.data)
+        return http.data
+    },
     async importTasks(tasks: unknown[]): Promise<TaskImportResult> {
         const http = await smangaAxios.post('task/import', { tasks })
         assertApiSuccess(http.data)

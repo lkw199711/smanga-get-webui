@@ -27,6 +27,10 @@
         <el-icon><Document /></el-icon>
         <span>日志</span>
       </el-menu-item>
+      <el-menu-item index="tools">
+        <el-icon><Tools /></el-icon>
+        <span>工具</span>
+      </el-menu-item>
       <el-menu-item index="config">
         <el-icon><Setting /></el-icon>
         <span>配置</span>
@@ -42,7 +46,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Collection, List, Document, Setting, Picture, Star } from '@element-plus/icons-vue'
+import { Collection, List, Document, Setting, Picture, Star, Tools } from '@element-plus/icons-vue'
 
 defineOptions({
   name: 'SmangaNav',

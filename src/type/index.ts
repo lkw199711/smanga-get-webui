@@ -10,6 +10,7 @@ export type subscribeType = {
     url?: string
     moveEndSubscribe?: boolean
     repairOnly?: boolean
+    gentlemanMetadata?: { directory?: string; title?: string }
 }
 
 export type taskProgressType = {

@@ -49,16 +49,20 @@
           <el-icon><VideoPlay /></el-icon>
           添加任务
         </el-button>
+        <el-button v-if="gentlemanSelected" :loading="addingMetadata" @click="addMetadataTask">
+          添加任务(漫画元数据获取)
+        </el-button>
       </el-form-item>
     </el-form>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { Search, Plus, VideoPlay } from '@element-plus/icons-vue'
 import smangaAxios from '@/api'
 import subscribeApi from '@/api/subscribe'
+import taskApi from '@/api/task'
 import { ElMessage } from 'element-plus'
 import useSubscribeStore from '@/stores/subscribe'
 import useTaskstore from '@/stores/task'
@@ -78,6 +82,9 @@ const form = reactive({
     website: '',
     moveEndSubscribe: false,
 })
+const addingMetadata = ref(false)
+const gentlemanSelected = computed(() => form.website === 'gentleman' ||
+  /^https:\/\/(?:www\.)?wnacg\.ru\//i.test(form.mangaUrl.trim()))
 
 function analysis() {
     if (!form.mangaUrl) {
@@ -127,6 +134,18 @@ async function task() {
     await smangaAxios.post('task', form)
     ElMessage.success('任务添加成功')
     taskStore.get()
+}
+
+async function addMetadataTask() {
+    addingMetadata.value = true
+    try {
+        await taskApi.addGentlemanMetadata({ name: form.name.trim(), mangaUrl: form.mangaUrl.trim() })
+        void taskStore.get()
+    } catch {
+        // 接口已展示失败原因。
+    } finally {
+        addingMetadata.value = false
+    }
 }
 
 async function subscribe() {

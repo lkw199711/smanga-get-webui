@@ -153,6 +153,7 @@
               </div>
               <div class="progress-detail">
                 <el-tag size="small" effect="plain">{{ group.current.task.website }}</el-tag>
+                <el-tag v-if="group.current.task.gentlemanMetadata" size="small" effect="plain">漫画元数据</el-tag>
                 <el-tag v-if="group.current.task.repairOnly" size="small" effect="plain">修复下载</el-tag>
                 <span>{{ group.current.progress.stage }}</span>
                 <span v-if="group.current.progress.current != null && group.current.progress.total">
@@ -166,7 +167,7 @@
               />
               <div v-if="group.current.progress.subTotal && group.current.progress.subCurrent != null" class="sub-progress">
                 <div class="sub-progress-label">
-                  <span>图片下载</span>
+                  <span>{{ group.current.task.gentlemanMetadata ? '清单条目' : '图片下载' }}</span>
                   <span>{{ group.current.progress.subCurrent }} / {{ group.current.progress.subTotal }}</span>
                 </div>
                 <el-progress
@@ -215,6 +216,7 @@
                 <div class="card-body">
                   <h5 class="card-name">{{ item.name }}</h5>
                   <div class="card-meta">
+                    <el-tag v-if="item.gentlemanMetadata" size="small" effect="plain">漫画元数据</el-tag>
                     <el-tag v-if="item.repairOnly" size="small" effect="plain">修复下载</el-tag>
                     <el-tag v-if="item.chapterCount" size="small" type="success" effect="plain">
                       {{ item.chapterCount }} 话
